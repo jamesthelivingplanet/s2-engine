@@ -8,7 +8,7 @@ Run local language models, one at a time. Installs two names for the same comman
 cargo install --path . --root ~/.local
 ```
 
-Needs `llama-server` builds you provide (the tool does not build or download them), and the Hugging Face `hf` command for downloads. Linux only.
+Needs `llama-server` builds you provide (the tool does not build or download them). Model downloads come straight from Hugging Face (`s2 pull`, resumable; set `HF_TOKEN` for gated repos). Linux only.
 
 ## Commands
 
@@ -68,7 +68,7 @@ A hooked profile runs in a transient systemd unit (`s2-hooked`), which outlives 
 
 ## Environment overrides
 
-`S2_CONFIG`, `S2_PIDFILE`, `S2_LOG`, `S2_STATE_DIR`, `S2_HERMES_CONFIG`, `S2_HF`, `S2_SYSTEMCTL`, `S2_SYSTEMD_RUN`, `S2_UNIT`, `S2_START_TIMEOUT` (240 s), `S2_STOP_TIMEOUT` (30 s), `S2_HOOK_TIMEOUT` (180 s).
+`S2_CONFIG`, `S2_PIDFILE`, `S2_LOG`, `S2_STATE_DIR`, `S2_HERMES_CONFIG`, `S2_HF` (an external `hf` command to use instead of the built-in downloader), `S2_SYSTEMCTL`, `S2_SYSTEMD_RUN`, `S2_UNIT`, `S2_START_TIMEOUT` (240 s), `S2_STOP_TIMEOUT` (30 s), `S2_HOOK_TIMEOUT` (180 s).
 
 ## Development
 

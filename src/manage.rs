@@ -338,6 +338,101 @@ pub fn edit() -> Result<()> {
     }
 }
 
+fn run_hf(hf: &str, source: &Source, dir: &Path) -> Result<()> {
+    let status = Command::new(hf)
+        .args(["download", &source.repo, &source.file, "--local-dir"])
+        .arg(dir)
+        .status()
+        .map_err(|e| format!("cannot run {hf}: {e}"))?;
+    status
+        .success()
+        .then_some(())
+        .ok_or_else(|| "hf failed".into())
+}
+
+/// Download `file` from a Hugging Face repo to `dest`, resuming a partial `.part`
+/// file. Uses `HF_TOKEN` (or `HUGGING_FACE_HUB_TOKEN`) for gated or private repos.
+pub fn download(repo: &str, file: &str, dest: &Path, size: Option<u64>) -> Result<()> {
+    use std::io::{Read, Write};
+    let url = format!("https://huggingface.co/{repo}/resolve/main/{file}");
+    let token = std::env::var("HF_TOKEN")
+        .or_else(|_| std::env::var("HUGGING_FACE_HUB_TOKEN"))
+        .ok();
+    let part = PathBuf::from(format!("{}.part", dest.display()));
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(None)
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let mut request = agent.get(&url);
+    if let Some(token) = &token {
+        request = request.header("Authorization", &format!("Bearer {token}"));
+    }
+    if have > 0 {
+        request = request.header("Range", &format!("bytes={have}-"));
+    }
+    let mut response = request.call().map_err(|e| e.to_string())?;
+    let status = response.status().as_u16();
+    let resumed = match status {
+        200 => false,
+        206 => true,
+        401 | 403 => return Err(format!("{status}: gated or private repo; set HF_TOKEN")),
+        404 => return Err(format!("404: {repo}/{file} not found")),
+        _ => return Err(format!("HTTP {status}")),
+    };
+    let remaining: Option<u64> = response
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok()?.parse().ok());
+    let mut out = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .append(resumed)
+        .truncate(!resumed)
+        .open(&part)
+        .map_err(|e| e.to_string())?;
+    let mut done = if resumed { have } else { 0 };
+    let total = size.or(remaining.map(|r| r + done));
+    let mut reader = response.body_mut().as_reader();
+    let mut buf = vec![0u8; 1 << 20];
+    let mut last = std::time::Instant::now();
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| format!("{e} (rerun to resume)"))?;
+        if n == 0 {
+            break;
+        }
+        out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        done += n as u64;
+        if last.elapsed().as_millis() > 500 {
+            last = std::time::Instant::now();
+            match total {
+                Some(t) => eprint!(
+                    "\r  {} / {} MB ({}%)  ",
+                    done / 1_000_000,
+                    t / 1_000_000,
+                    done * 100 / t.max(1)
+                ),
+                None => eprint!("\r  {} MB  ", done / 1_000_000),
+            }
+        }
+    }
+    eprintln!();
+    out.flush().map_err(|e| e.to_string())?;
+    drop(out);
+    if let Some(t) = total {
+        if done != t {
+            return Err(format!("got {done} of {t} bytes (rerun to resume)"));
+        }
+    }
+    std::fs::rename(&part, dest).map_err(|e| e.to_string())
+}
+
 fn complete_file(path: &Path, size: Option<u64>) -> bool {
     std::fs::metadata(path).is_ok_and(|m| m.is_file() && size.is_none_or(|s| s == m.len()))
 }
@@ -349,7 +444,8 @@ pub fn pull(config: &Config, wanted: Option<&str>, check: bool) -> Result<bool> 
         Some(wanted) => vec![config.find(wanted)?],
         None => config.profiles.iter().collect(),
     };
-    let hf = std::env::var("S2_HF").unwrap_or_else(|_| "hf".into());
+    // S2_HF names an external `hf` command to use instead of the built-in downloader.
+    let hf_override = std::env::var("S2_HF").ok();
     let mut good = true;
     let mut seen = Vec::new();
     // Profiles with a source go first, so a shared model is fetched by the one that can.
@@ -388,16 +484,14 @@ pub fn pull(config: &Config, wanted: Option<&str>, check: bool) -> Result<bool> 
             good = false;
             continue;
         }
-        let status = std::fs::create_dir_all(&dir)
-            .and_then(|()| {
-                Command::new(&hf)
-                    .args(["download", &source.repo, &source.file, "--local-dir"])
-                    .arg(&dir)
-                    .status()
-            })
-            .map_err(|e| format!("cannot run {hf}: {e}"))?;
-        if !status.success() {
-            println!("download failed: {}", source.repo);
+        let fetched = std::fs::create_dir_all(&dir)
+            .map_err(|e| e.to_string())
+            .and_then(|()| match &hf_override {
+                Some(hf) => run_hf(hf, source, &dir),
+                None => download(&source.repo, &source.file, &dir.join(&source.file), size),
+            });
+        if let Err(e) = fetched {
+            println!("download failed: {}: {e}", source.repo);
             good = false;
         } else if !complete_file(&model, size) {
             println!("size mismatch after download: {}", model.display());
