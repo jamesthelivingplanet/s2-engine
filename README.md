@@ -36,6 +36,8 @@ Outside a terminal, `start` and `stop` refuse to stop a running model without `-
 - A leading `~/` is expanded in paths and args. With a `source`, `model` must end with `source.file`.
 - `"hermes": true` rewrites `default` and `context_length` in the `model:` block of `~/.hermes/config.yaml` when the profile starts. Nothing else in that file is touched.
 
+When a profile is ready, s2 also points PI at it: `~/.pi/agent/models.json` gets an `s2-engine` provider for `http://127.0.0.1:<port>/v1`, and `~/.pi/agent/settings.json` gets it as `defaultProvider` and `defaultModel`. Other providers and settings are kept. The files are not written if they are not valid JSON. `PI_CODING_AGENT_DIR` overrides the directory.
+
 The server runs as `<runtime> -m <model> -c <context> <args> --alias <alias> --host 127.0.0.1 --port <port>`, with output in `~/llama-server.log` and its pid in `~/llama-server.pid`.
 
 On Omarchy, tray icons sit behind the bar's `<` arrow. To keep this one visible, add `"pinned": ["s2-engine"]` to the `omarchy.tray` entry in `~/.config/omarchy/shell.json`.
@@ -68,7 +70,7 @@ A hooked profile runs in a transient systemd unit (`s2-hooked`), which outlives 
 
 ## Environment overrides
 
-`S2_CONFIG`, `S2_PIDFILE`, `S2_LOG`, `S2_STATE_DIR`, `S2_HERMES_CONFIG`, `S2_HF` (an external `hf` command to use instead of the built-in downloader), `S2_SYSTEMCTL`, `S2_SYSTEMD_RUN`, `S2_UNIT`, `S2_START_TIMEOUT` (240 s), `S2_STOP_TIMEOUT` (30 s), `S2_HOOK_TIMEOUT` (180 s).
+`S2_CONFIG`, `PI_CODING_AGENT_DIR`, `S2_PIDFILE`, `S2_LOG`, `S2_STATE_DIR`, `S2_HERMES_CONFIG`, `S2_HF` (an external `hf` command to use instead of the built-in downloader), `S2_SYSTEMCTL`, `S2_SYSTEMD_RUN`, `S2_UNIT`, `S2_START_TIMEOUT` (240 s), `S2_STOP_TIMEOUT` (30 s), `S2_HOOK_TIMEOUT` (180 s).
 
 ## Development
 

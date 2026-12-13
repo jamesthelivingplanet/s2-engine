@@ -69,6 +69,7 @@ impl Sandbox {
             .env("S2_LOG", self.path("server.log"))
             .env("S2_STATE_DIR", self.path("state"))
             .env("S2_HERMES_CONFIG", self.path("hermes.yaml"))
+            .env("PI_CODING_AGENT_DIR", self.path("pi"))
             .env("S2_START_TIMEOUT", "15")
             .env("S2_HF", FAKE_HF)
             .env("S2_SYSTEMCTL", "true")
@@ -765,8 +766,10 @@ fn closing_the_session_needs_a_typed_yes() {
         out.contains("closes your desktop session") && out.contains("nothing changed"),
         "{out}"
     );
+    assert!(out.contains(r#"expected yes, received "y""#), "{out}");
     assert_eq!(s.hooks_ran(), "");
-    let out = answer("yes");
+    // As a phone keyboard or terminal might send it.
+    let out = answer("\u{1b}[IYes\u{200b}");
     assert!(out.contains("ready: h-alias"), "{out}");
     assert_eq!(s.hooks_ran(), "pre ");
 }

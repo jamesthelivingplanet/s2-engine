@@ -3,7 +3,7 @@
 use crate::config::{Config, Profile};
 use crate::{Result, hooked, manage, server, skill, talk, tray};
 use clap::{Parser, Subcommand};
-use std::io::{IsTerminal, Write};
+use std::io::{BufRead, IsTerminal, Write};
 use std::process::ExitCode;
 
 #[derive(Parser)]
@@ -111,13 +111,48 @@ pub fn interactive() -> bool {
 
 /// Ask a question on the terminal; None on end of input.
 pub fn ask(question: &str) -> Option<String> {
+    ask_raw(question).map(|line| clean(&line))
+}
+
+/// The line exactly as received, minus its newline.
+fn ask_raw(question: &str) -> Option<String> {
     print!("{question}");
     std::io::stdout().flush().ok()?;
-    let mut answer = String::new();
-    match std::io::stdin().read_line(&mut answer) {
+    // Bytes, so that a stray invalid one does not discard the whole answer.
+    let mut answer = Vec::new();
+    match std::io::stdin().lock().read_until(b'\n', &mut answer) {
         Ok(0) | Err(_) => None,
-        Ok(_) => Some(answer.trim().to_string()),
+        Ok(_) => Some(
+            String::from_utf8_lossy(&answer)
+                .trim_end_matches(['\r', '\n'])
+                .to_string(),
+        ),
     }
+}
+
+/// Drop what a terminal or phone keyboard adds without showing it: escape
+/// sequences, control characters and zero-width characters.
+fn clean(line: &str) -> String {
+    let mut out = String::new();
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{1b}' => {
+                // `ESC [ ... letter` or `ESC O letter`; otherwise just the ESC.
+                if chars.next_if(|&n| n == '[' || n == 'O').is_some() {
+                    for n in chars.by_ref() {
+                        if ('@'..='~').contains(&n) {
+                            break;
+                        }
+                    }
+                }
+            }
+            '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}' => {}
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out.trim().to_string()
 }
 
 pub fn confirm(question: &str) -> bool {
@@ -169,7 +204,15 @@ fn agree(profile: &Profile) -> Result<bool> {
         return Ok(true);
     }
     println!("This closes your desktop session and every program open in it.");
-    Ok(ask("Type yes to continue: ").as_deref() == Some("yes"))
+    let Some(answer) = ask_raw("Type yes to continue: ") else {
+        return Ok(false);
+    };
+    let agreed = clean(&answer).eq_ignore_ascii_case("yes");
+    if !agreed {
+        // Quoted with escapes, so that anything invisible shows up.
+        println!("expected yes, received {answer:?}");
+    }
+    Ok(agreed)
 }
 
 /// Control characters could hide part of a command from the person approving it.
@@ -371,5 +414,29 @@ fn quote(word: &str) -> String {
         word.to_string()
     } else {
         format!("'{}'", word.replace('\'', r"'\''"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clean;
+
+    #[test]
+    fn invisible_input_is_dropped_and_words_are_kept() {
+        for raw in [
+            "yes",
+            " yes \r",
+            "\u{1b}[Iyes",
+            "y\u{200b}es\u{feff}",
+            "\u{1b}[200~yes\u{1b}[201~",
+        ] {
+            assert_eq!(clean(raw), "yes", "{raw:?}");
+        }
+        assert_eq!(
+            clean("/models/ünïcode file.gguf"),
+            "/models/ünïcode file.gguf"
+        );
+        assert_ne!(clean("yess"), "yes");
+        assert_ne!(clean("s2 stop"), "yes");
     }
 }

@@ -38,6 +38,11 @@ pub fn hermes_config() -> PathBuf {
     var_or("S2_HERMES_CONFIG", || home().join(".hermes/config.yaml"))
 }
 
+/// PI's agent directory, as PI itself finds it.
+pub fn pi_agent_dir() -> PathBuf {
+    var_or("PI_CODING_AGENT_DIR", || home().join(".pi/agent"))
+}
+
 pub fn systemd_user_dir() -> PathBuf {
     config_home().join("systemd/user")
 }

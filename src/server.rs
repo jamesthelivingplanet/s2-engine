@@ -2,7 +2,7 @@
 
 use crate::config::{Config, Profile};
 use crate::hooked::{self, Scope};
-use crate::{Result, hermes, paths};
+use crate::{Result, hermes, paths, pi};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
@@ -325,19 +325,27 @@ pub(crate) fn ready_line(profile: &str) -> Option<String> {
 }
 
 fn announce_ready(profile: &Profile, say: &mut dyn FnMut(&str)) {
+    let pi = match pi::update(profile) {
+        Ok(()) => "PI config updated (start `pi` to use it)".to_string(),
+        Err(e) => format!("PI config NOT updated: {e}"),
+    };
     if profile.hermes {
-        match hermes::update(&profile.alias, profile.context) {
-            Ok(()) => say(&format!(
-                "ready: {} on :{} — hermes config updated (ctx {}); restart hermes sessions",
-                profile.alias, profile.port, profile.context
-            )),
-            Err(e) => say(&format!(
-                "ready: {} on :{} — hermes config NOT updated: {e}",
-                profile.alias, profile.port
-            )),
-        }
+        let hermes = match hermes::update(&profile.alias, profile.context) {
+            Ok(()) => format!(
+                "hermes config updated (ctx {}); restart hermes sessions",
+                profile.context
+            ),
+            Err(e) => format!("hermes config NOT updated: {e}"),
+        };
+        say(&format!(
+            "ready: {} on :{} — {hermes}; {pi}",
+            profile.alias, profile.port
+        ));
     } else {
-        say(&format!("ready: {} on :{}", profile.alias, profile.port));
+        say(&format!(
+            "ready: {} on :{} — {pi}",
+            profile.alias, profile.port
+        ));
     }
 }
 

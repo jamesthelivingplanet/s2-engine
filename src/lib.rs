@@ -6,6 +6,7 @@ pub mod hermes;
 pub mod hooked;
 pub mod manage;
 pub mod paths;
+pub mod pi;
 pub mod server;
 pub mod skill;
 pub mod talk;
